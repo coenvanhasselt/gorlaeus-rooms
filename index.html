@@ -56,7 +56,21 @@
   .kind.b { background:#fff2dd; color:var(--book); }
   .kind.t { background:#e8ecf7; color:var(--accent); }
   .msg { padding:20px; text-align:center; color:var(--muted); }
-  #freeCtl, #roomCtl { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+  #freeCtl, #roomCtl, #dateCtl, #actCtl { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+  #actCtl { flex:1; }
+  #q { flex:1; min-width:180px; }
+  #soonBtn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .act { display:grid; grid-template-columns:110px 1fr; gap:10px; padding:10px 0; border-top:1px solid var(--line); cursor:pointer; }
+  .act:first-of-type { border-top:none; }
+  .act:hover .title { text-decoration:underline; }
+  .rooms { font-weight:600; color:var(--accent); font-size:13px; }
+  .when { font-size:12px; font-weight:600; }
+  .when.now { color:var(--free); }
+  .when.soon { color:var(--book); }
+  h3 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 2px 6px; }
+  h3:first-child { margin-top:0; }
+  .linkbtn { background:none; border:none; color:var(--accent); text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
+  @media (max-width:520px) { .act { grid-template-columns:1fr; gap:2px; } }
   .hide { display:none !important; }
   @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
 </style>
@@ -67,13 +81,16 @@
   <div class="tabs">
     <button id="tFree" class="on" onclick="show('free')">Free rooms</button>
     <button id="tRoom" onclick="show('room')">Room agenda</button>
+    <button id="tAct" onclick="show('act')">Activities</button>
   </div>
 
   <div class="controls">
-    <button class="nav" onclick="shift(-1)">‹</button>
-    <label>Date<input type="date" id="date" onchange="load()"></label>
-    <button class="nav" onclick="shift(1)">›</button>
-    <button class="nav" onclick="goToday()">Today</button>
+    <span id="dateCtl">
+      <button class="nav" onclick="shift(-1)">‹</button>
+      <label>Date<input type="date" id="date" onchange="load()"></label>
+      <button class="nav" onclick="shift(1)">›</button>
+      <button class="nav" onclick="goToday()">Today</button>
+    </span>
     <span id="freeCtl">
       <label style="display:inline-flex">Min. free
         <select id="min" onchange="load()">
@@ -84,6 +101,10 @@
       <button class="nav" id="nowBtn" onclick="freeNow()">Free now</button>
       <label style="display:inline-flex">Need from<input type="time" id="from" step="900" onchange="NOW=false;load()"></label>
       <label style="display:inline-flex">to<input type="time" id="to" step="900" onchange="NOW=false;load()"></label>
+    </span>
+    <span id="actCtl" class="hide">
+      <button class="nav on" id="soonBtn" onclick="nowAndSoon()">Now &amp; next hour</button>
+      <input type="search" id="q" placeholder="Search activities…" oninput="searchSoon()">
     </span>
     <span id="roomCtl" class="hide">
       <label style="display:inline-flex">Room<select id="room" onchange="load()"></select></label>
@@ -208,6 +229,9 @@ function show(mode) {
   $('tRoom').classList.toggle('on', mode === 'room');
   $('freeCtl').classList.toggle('hide', mode !== 'free');
   $('roomCtl').classList.toggle('hide', mode !== 'room');
+  $('tAct').classList.toggle('on', mode === 'act');
+  $('actCtl').classList.toggle('hide', mode !== 'act');
+  $('dateCtl').classList.toggle('hide', mode === 'act');
   load();
 }
 
@@ -237,6 +261,7 @@ function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinute
 
 function load() {
   if (!META) return;
+  if (MODE === 'act') return renderAct();
   const date = $('date').value;
   if (NOW && date !== todayStr()) NOW = false;
   $('nowBtn').classList.toggle('on', NOW);
@@ -307,6 +332,95 @@ function renderNow(rooms) {
 }
 
 function openRoom(room) { $('room').value = room; show('room'); }
+
+/* ---------------- Activities: now & next hour, and search ---------------- */
+
+// One activity can occupy several rooms: merge those rows into one entry.
+function mergeRooms(events) {
+  const map = new Map();
+  for (const e of events) {
+    const k = e.date + '|' + e.start + '|' + e.end + '|' + e.title + '|' + e.id;
+    if (!map.has(k)) map.set(k, Object.assign({}, e, { rooms: [] }));
+    map.get(k).rooms.push(e.room);
+  }
+  return [...map.values()].sort((a, b) => (a.date + a.start + a.title).localeCompare(b.date + b.start + b.title));
+}
+
+function actRow(e, when) {
+  const kind = e.kind === 'Room booking' ? '<span class="kind b">booking</span>' : '<span class="kind t">teaching</span>';
+  const meta = [e.type, e.size && e.size !== '0' && (e.size + ' people')].filter(Boolean).map(esc).join(' · ');
+  const rooms = e.rooms.slice().sort();
+  return `<div class="act" onclick="openAct('${esc(rooms[0])}','${e.date}')">
+    <div><div class="time">${e.start}–${e.end}</div>${when || ''}</div>
+    <div><span class="title">${esc(e.title)}</span>${kind}
+      <div class="rooms">${rooms.map(esc).join(', ')}</div><div class="meta">${meta}</div></div></div>`;
+}
+
+function openAct(room, date) { $('room').value = room; $('date').value = date; show('room'); }
+
+function nowAndSoon() { $('q').value = ''; renderAct(); }
+
+let SEARCH_T = null;
+function searchSoon() { clearTimeout(SEARCH_T); SEARCH_T = setTimeout(renderAct, 150); }
+
+function renderAct() {
+  const q = $('q').value.trim();
+  $('soonBtn').classList.toggle('on', !q);
+  if (q) return renderSearch(q);
+
+  const n = nowMin(), today = todayStr();
+  const evs = mergeRooms((BYDAY[today] || []).filter(e => toMin(e.start) < n + 60 && toMin(e.end) > n));
+  const now = evs.filter(e => toMin(e.start) <= n), soon = evs.filter(e => toMin(e.start) > n);
+  const sec = (title, list, fn) => list.length
+    ? `<h3>${title}</h3><div class="card">${list.map(e => actRow(e, fn(e))).join('')}</div>` : '';
+  $('out').innerHTML =
+    sec('Happening now', now, e => `<div class="when now">until ${e.end}</div>`) +
+    sec('Starting within the hour', soon, e => `<div class="when soon">in ${toMin(e.start) - n} min</div>`) +
+    (evs.length ? '' : '<div class="msg">Nothing going on now or in the next hour.</div>') +
+    `<div class="msg">As of ${toHHMM(n)} today</div>`;
+}
+
+function renderSearch(q) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const today = todayStr();
+  const rows = [];
+  for (const d of Object.keys(BYDAY)) {
+    if (d < today) continue;
+    for (const e of BYDAY[d]) {
+      const hay = (e.title + ' ' + e.type + ' ' + e.room + ' ' + e.kind).toLowerCase();
+      if (terms.every(t => hay.includes(t))) rows.push(e);
+    }
+  }
+  const evs = mergeRooms(rows);
+  const LIMIT = 200, shown = evs.slice(0, LIMIT);
+  let html = '', cur = '';
+  for (const e of shown) {
+    if (e.date !== cur) {
+      if (cur) html += '</div>';
+      cur = e.date;
+      const label = new Date(e.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      html += `<h3>${label}${e.date === today ? ' · today' : ''}</h3><div class="card">`;
+    }
+    html += actRow(e);
+  }
+  if (cur) html += '</div>';
+  const scope = FULL ? 'all upcoming dates'
+    : `up to ${META.until} · <button class="linkbtn" onclick="searchFull()">search the full schedule</button>`;
+  $('out').innerHTML =
+    `<div class="msg" style="padding:4px 0 10px">${evs.length} activit${evs.length === 1 ? 'y' : 'ies'} found` +
+    (evs.length > LIMIT ? `, first ${LIMIT} shown` : '') + ` · ${scope}</div>` +
+    (html || '<div class="msg">No matching activities.</div>');
+}
+
+function searchFull() {
+  if (FULL || LOADING_FULL) return;
+  LOADING_FULL = true;
+  $('out').innerHTML = '<div class="msg">Loading the full schedule…</div>';
+  fetchData('full')
+    .then(m => { ingest(m); showStatus(m); LOADING_FULL = false; load(); })
+    .catch(e => { LOADING_FULL = false;
+      err(navigator.onLine ? e : new Error('The full schedule is not available offline.')); });
+}
 
 function renderRoom(r) {
   const evs = r.events.map(e => {
