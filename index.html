@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gorlaeus Rooms</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#001158">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rooms">
+<script src="config.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#6b7380; --line:#e3e6eb;
+          --busy:#d9534f; --busy-bg:#fbe9e8; --free:#2e8b57; --free-bg:#e6f4ec; --accent:#001158; --book:#b36b00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 16px 14px; }
+  .offline { background:#fff2dd; color:var(--book); padding:2px 8px; border-radius:10px; font-size:12px; margin-left:6px; }
+  header h1 { margin:0; font-size:18px; }
+  header small { opacity:.75; }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  .tabs { display:flex; gap:4px; margin-bottom:12px; }
+  .tabs button { flex:1; padding:10px; border:1px solid var(--line); background:#fff; cursor:pointer; font:inherit; border-radius:8px; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:end; background:#fff; padding:12px; border-radius:10px; border:1px solid var(--line); margin-bottom:12px; }
+  .controls label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  input, select, .nav { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  .nav { cursor:pointer; padding:7px 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .card.click { cursor:pointer; }
+  .card.click:hover { border-color:var(--accent); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .room { font-weight:600; font-size:16px; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:10px; font-weight:600; }
+  .badge.free { background:var(--free-bg); color:var(--free); }
+  .badge.busy { background:var(--busy-bg); color:var(--busy); }
+  .bar { position:relative; height:14px; background:var(--free-bg); border-radius:4px; margin:10px 0 4px; overflow:hidden; }
+  .bar span { position:absolute; top:0; bottom:0; background:var(--busy); opacity:.85; }
+  .bar .win { background:none; border:2px solid var(--accent); opacity:1; }
+  .bar .now { width:2px; background:var(--ink); opacity:1; }
+  #nowBtn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .ticks { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); }
+  .slots { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .slot { background:var(--free-bg); color:var(--free); padding:3px 8px; border-radius:6px; font-size:13px; }
+  .none { color:var(--muted); font-size:13px; }
+  .ev { display:grid; grid-template-columns:110px 1fr; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .ev:first-of-type { border-top:none; }
+  .time { font-weight:600; font-variant-numeric:tabular-nums; }
+  .title { font-weight:600; }
+  .meta { color:var(--muted); font-size:13px; }
+  .kind { font-size:11px; padding:1px 6px; border-radius:4px; margin-left:6px; vertical-align:middle; }
+  .kind.b { background:#fff2dd; color:var(--book); }
+  .kind.t { background:#e8ecf7; color:var(--accent); }
+  .msg { padding:20px; text-align:center; color:var(--muted); }
+  .hide { display:none; }
+  @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
+</style>
+</head>
+<body>
+<header><h1>Gorlaeus Rooms</h1><small id="refresh">Loading…</small></header>
+<main>
+  <div class="tabs">
+    <button id="tFree" class="on" onclick="show('free')">Free rooms</button>
+    <button id="tRoom" onclick="show('room')">Room agenda</button>
+  </div>
+
+  <div class="controls">
+    <button class="nav" onclick="shift(-1)">‹</button>
+    <label>Date<input type="date" id="date" onchange="load()"></label>
+    <button class="nav" onclick="shift(1)">›</button>
+    <button class="nav" onclick="goToday()">Today</button>
+    <span id="freeCtl">
+      <label style="display:inline-flex">Min. free
+        <select id="min" onchange="load()">
+          <option value="0">any</option><option value="30">30 min</option>
+          <option value="60" selected>1 hour</option><option value="120">2 hours</option>
+          <option value="180">3 hours</option>
+        </select></label>
+      <button class="nav" id="nowBtn" onclick="freeNow()">Free now</button>
+      <label style="display:inline-flex">Need from<input type="time" id="from" step="900" onchange="NOW=false;load()"></label>
+      <label style="display:inline-flex">to<input type="time" id="to" step="900" onchange="NOW=false;load()"></label>
+    </span>
+    <span id="roomCtl" class="hide">
+      <label style="display:inline-flex">Room<select id="room" onchange="load()"></select></label>
+    </span>
+  </div>
+
+  <div id="out"><div class="msg">Loading…</div></div>
+</main>
+
+<script>
+let META = null, MODE = 'free';
+const $ = id => document.getElementById(id);
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+
+const toHHMM = m => String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+let BYDAY = {};
+
+let FULL = false, LOADING_FULL = false;
+
+// Index events by date once; every later view is a local lookup.
+function ingest(m) {
+  BYDAY = {};
+  for (const e of m.events) {
+    const ev = { date: e[0], start: e[1], end: e[2], room: e[3], title: e[4], type: e[5],
+                 kind: e[6] ? 'Room booking' : 'Teaching', staff: e[7], size: e[8], id: e[9] };
+    (BYDAY[ev.date] = BYDAY[ev.date] || []).push(ev);
+  }
+  META = m;
+  FULL = m.mode === 'full';
+}
+
+// ---- Data from the Apps Script JSON route (URL set in config.js) ----
+const API = (window.ROOMS_API || '').trim();
+let LAST_FETCH = 0;
+
+async function fetchData(mode) {
+  if (!API || API.indexOf('PASTE') >= 0) throw new Error('Set your Apps Script URL in config.js');
+  const r = await fetch(API + '?format=json&mode=' + mode);
+  const fromCache = r.headers.get('X-From-Cache') === '1';   // set by the service worker when offline
+  const data = await r.json();
+  if (data.error) throw new Error(data.error);
+  data._offline = fromCache;
+  return data;
+}
+
+function showStatus(m) {
+  const base = 'Data refreshed ' + (m.lastRefresh || 'unknown') + ' · open ' + m.open + '–' + m.close;
+  $('refresh').innerHTML = esc(base) + (m._offline
+    ? '<span class="offline">Offline · saved data from ' + esc((m.generated || '').slice(0, 16).replace('T', ' ')) + '</span>' : '');
+}
+
+// First load: only ~2 months ahead, which covers most lookups and loads fast.
+async function start() {
+  try {
+    const m = await fetchData('near');
+    LAST_FETCH = Date.now();
+    ingest(m);
+    showStatus(m);
+    if (!$('date').value) $('date').value = todayStr();
+    const keep = $('room').value;
+    $('room').innerHTML = m.rooms.map(r => `<option>${esc(r)}</option>`).join('');
+    if (keep && m.rooms.indexOf(keep) >= 0) $('room').value = keep;
+    load();
+  } catch (e) {
+    $('refresh').textContent = 'No data';
+    err(navigator.onLine ? e : new Error('You are offline and no saved data is available yet.'));
+  }
+}
+start();
+
+// Installed apps stay open for days: reload data when brought back after 30+ minutes.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - LAST_FETCH > 30 * 60 * 1000) start();
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
+}
+
+// A date outside the loaded window: fetch the full schedule once, then redraw.
+function needFull(date) {
+  if (FULL || (date >= META.since && date <= META.until)) return false;
+  $('out').innerHTML = '<div class="msg">Loading the full schedule…</div>';
+  if (!LOADING_FULL) {
+    LOADING_FULL = true;
+    fetchData('full')
+      .then(m => { ingest(m); showStatus(m); LOADING_FULL = false; load(); })
+      .catch(e => { LOADING_FULL = false;
+        err(navigator.onLine ? e : new Error('This date is not available offline. Open it once while online.')); });
+  }
+  return true;
+}
+
+function freeSlots(events, minMinutes) {
+  const o = toMin(META.open), c = toMin(META.close);
+  const busy = events.map(e => [Math.max(o, toMin(e.start)), Math.min(c, toMin(e.end))])
+    .filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+  const out = []; let cur = o;
+  for (const [s, e] of busy) {
+    if (s > cur && s - cur >= minMinutes) out.push({ start: toHHMM(cur), end: toHHMM(s) });
+    cur = Math.max(cur, e);
+  }
+  if (c > cur && c - cur >= minMinutes) out.push({ start: toHHMM(cur), end: toHHMM(c) });
+  return out;
+}
+const isFree = (events, f, t) => !events.some(e => toMin(e.start) < toMin(t) && toMin(e.end) > toMin(f));
+
+function dayRooms(date, minMinutes, from, to) {
+  const day = BYDAY[date] || [];
+  return META.rooms.map(room => {
+    const events = day.filter(e => e.room === room).sort((a, b) => a.start.localeCompare(b.start));
+    return { room, events, free: freeSlots(events, minMinutes), windowFree: from && to ? isFree(events, from, to) : null };
+  });
+}
+
+function err(e) { $('out').innerHTML = `<div class="msg">Error: ${esc(e.message || e)}</div>`; }
+
+function show(mode) {
+  MODE = mode;
+  $('tFree').classList.toggle('on', mode === 'free');
+  $('tRoom').classList.toggle('on', mode === 'room');
+  $('freeCtl').classList.toggle('hide', mode !== 'free');
+  $('roomCtl').classList.toggle('hide', mode !== 'room');
+  load();
+}
+
+// Today's date on this device (local time, not UTC).
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function goToday() { $('date').value = todayStr(); load(); }
+
+function shift(days) {
+  const d = new Date($('date').value + 'T12:00:00');
+  d.setDate(d.getDate() + days);
+  $('date').value = d.toISOString().slice(0, 10);
+  load();
+}
+
+// "Free now": today, at the current time. Cleared by picking another date or a from/to time.
+let NOW = false;
+function freeNow() {
+  NOW = true;
+  $('date').value = todayStr();
+  $('from').value = ''; $('to').value = '';
+  if (MODE !== 'free') show('free'); else load();
+}
+function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+
+function load() {
+  if (!META) return;
+  const date = $('date').value;
+  if (NOW && date !== todayStr()) NOW = false;
+  $('nowBtn').classList.toggle('on', NOW);
+  if (!date || needFull(date)) return;
+  if (MODE === 'free') {
+    const from = $('from').value, to = $('to').value, win = from && to;
+    const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '');
+    if (NOW) return renderNow(rooms);
+    renderFree(rooms, from, to);
+  } else {
+    renderRoom(dayRooms(date, 0).find(r => r.room === $('room').value));
+  }
+}
+
+function bar(events, from, to) {
+  const o = toMin(META.open), c = toMin(META.close), span = c - o;
+  const pos = (s, e) => {
+    const a = Math.max(o, toMin(s)), b = Math.min(c, toMin(e));
+    return b > a ? `left:${(a - o) / span * 100}%;width:${(b - a) / span * 100}%` : null;
+  };
+  let h = events.map(ev => pos(ev.start, ev.end)).filter(Boolean).map(p => `<span style="${p}" ></span>`).join('');
+  if (from && to) { const p = pos(from, to); if (p) h += `<span class="win" style="${p}"></span>`; }
+  const ticks = [];
+  for (let m = o; m <= c; m += 120) ticks.push(`<span>${String(m / 60 | 0).padStart(2, '0')}</span>`);
+  return `<div class="bar">${h}</div><div class="ticks">${ticks.join('')}</div>`;
+}
+
+function renderFree(rooms, from, to) {
+  const win = from && to;
+  if (win) rooms.sort((a, b) => (b.windowFree === true) - (a.windowFree === true));
+  $('out').innerHTML = rooms.map(r => {
+    const badge = win ? `<span class="badge ${r.windowFree ? 'free' : 'busy'}">${r.windowFree ? 'Free ' + from + '–' + to : 'Busy then'}</span>`
+                      : (r.free.length ? '' : '<span class="badge busy">Fully booked</span>');
+    const slots = r.free.length ? r.free.map(s => `<span class="slot">${s.start}–${s.end}</span>`).join('')
+                                : '<span class="none">No free slot of that length</span>';
+    return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
+      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
+      ${bar(r.events, win ? from : '', win ? to : '')}
+      <div class="slots">${slots}</div></div>`;
+  }).join('') || '<div class="msg">No rooms in the data.</div>';
+}
+
+// For each room: is it free at this minute, and until when (or busy until when).
+function renderNow(rooms) {
+  const n = nowMin();
+  const info = rooms.map(r => {
+    const ev = r.events.map(e => [toMin(e.start), toMin(e.end)]).sort((a, b) => a[0] - b[0]);
+    let busyUntil = null;
+    for (const [s, e] of ev) {           // follow back-to-back bookings
+      if (s <= (busyUntil ?? n) && e > (busyUntil ?? n)) busyUntil = e;
+    }
+    const next = ev.find(([s]) => s > n);
+    return { r, free: busyUntil === null, until: busyUntil !== null ? busyUntil : (next ? next[0] : null) };
+  });
+  // Free rooms first, longest free time first; then busy rooms, soonest free first.
+  info.sort((a, b) => (b.free - a.free) || (a.free ? (b.until ?? 1e9) - (a.until ?? 1e9) : a.until - b.until));
+  const nowStr = toHHMM(n);
+  $('out').innerHTML = info.map(({ r, free, until }) => {
+    const badge = free
+      ? `<span class="badge free">Free now${until !== null ? ' until ' + toHHMM(until) : ', rest of day'}</span>`
+      : `<span class="badge busy">Busy until ${toHHMM(until)}</span>`;
+    const o = toMin(META.open), c = toMin(META.close);
+    const marker = n >= o && n <= c ? `<span class="now" style="left:${(n - o) / (c - o) * 100}%"></span>` : '';
+    return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
+      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
+      ${bar(r.events).replace('<div class="bar">', '<div class="bar">' + marker)}</div>`;
+  }).join('') + `<div class="msg">Status at ${nowStr} today</div>`;
+}
+
+function openRoom(room) { $('room').value = room; show('room'); }
+
+function renderRoom(r) {
+  const evs = r.events.map(e => {
+    const kind = e.kind === 'Room booking' ? '<span class="kind b">booking</span>' : '<span class="kind t">teaching</span>';
+    const meta = [e.type, e.size && e.size !== '0' && (e.size + ' people'), e.id && ('ID ' + e.id)]
+                 .filter(Boolean).map(esc).join(' · ');
+    return `<div class="ev"><div class="time">${e.start}–${e.end}</div>
+      <div><span class="title">${esc(e.title)}</span>${kind}<div class="meta">${meta}</div></div></div>`;
+  }).join('');
+  const free = r.free.length ? r.free.map(s => `<span class="slot">${s.start}–${s.end}</span>`).join('') : '<span class="none">Fully booked</span>';
+  $('out').innerHTML = `<div class="card">
+      <div class="row"><span class="room">${esc(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
+      ${bar(r.events)}
+      <div class="slots">${free}</div></div>
+    <div class="card">${evs || '<div class="none">No reservations this day.</div>'}</div>`;
+}
+</script>
+</body>
+</html>
