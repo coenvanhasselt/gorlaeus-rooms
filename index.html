@@ -502,7 +502,6 @@ function bookingForm(r) {
 
 function pickSlot(start, end) {
   if (!$('bStart')) return;
-  ({ start, end } = fitWindow(start, end));
   $('bStart').value = start; $('bEnd').value = end;
   checkBook();
   $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
