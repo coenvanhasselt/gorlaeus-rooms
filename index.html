@@ -105,14 +105,14 @@
     </span>
     <span id="freeCtl">
       <label style="display:inline-flex">Min. free
-        <select id="min" onchange="load()">
+        <select id="min" onchange="needDur()">
           <option value="0">any</option><option value="30">30 min</option>
           <option value="60" selected>1 hour</option><option value="120">2 hours</option>
           <option value="180">3 hours</option>
         </select></label>
       <button class="nav" id="nowBtn" onclick="freeNow()">Free now</button>
-      <label style="display:inline-flex">Need from<input type="time" id="from" step="900" onchange="NOW=false;load()"></label>
-      <label style="display:inline-flex">to<input type="time" id="to" step="900" onchange="NOW=false;load()"></label>
+      <label style="display:inline-flex">Need from<select id="from" onchange="needFrom()"></select></label>
+      <label style="display:inline-flex">to<select id="to" onchange="NOW=false;load()"></select></label>
     </span>
     <span id="actCtl" class="hide">
       <button class="nav on" id="soonBtn" onclick="nowAndSoon()">Now &amp; next hour</button>
@@ -134,6 +134,16 @@ const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m;
 
 const toHHMM = m => String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 let BYDAY = {};
+
+// Bookable hours and meeting lengths for booking requests and the Need from/to search (15-minute steps).
+const BOOK_MIN = 9 * 60, BOOK_MAX = 18 * 60;
+const DURS = [30, 45, 60, 90, 120, 150, 180, 240];
+const durLabel = m => m < 60 ? m + ' min' : (m / 60) + ' h';
+function timeOptions(from, to) {
+  let h = '';
+  for (let m = from; m <= to; m += 15) h += `<option>${toHHMM(m)}</option>`;
+  return h;
+}
 
 let FULL = false, LOADING_FULL = false;
 
@@ -262,6 +272,23 @@ function shift(days) {
   const d = new Date($('date').value + 'T12:00:00');
   d.setDate(d.getDate() + days);
   $('date').value = d.toISOString().slice(0, 10);
+  load();
+}
+
+// "Need from/to" dropdowns: 09:00-18:00 in 15-minute steps, empty = no window.
+$('from').innerHTML = '<option value="">any</option>' + timeOptions(BOOK_MIN, BOOK_MAX - 15);
+$('to').innerHTML = '<option value="">any</option>' + timeOptions(BOOK_MIN + 15, BOOK_MAX);
+// Picking a start sets the end to start + Min. free (1 hour when Min. free is "any").
+function needFrom() {
+  NOW = false;
+  const f = $('from').value;
+  if (!f) $('to').value = '';
+  else $('to').value = toHHMM(Math.min(toMin(f) + (Number($('min').value) || 60), BOOK_MAX));
+  load();
+}
+// Changing Min. free with a start time set moves the end time along.
+function needDur() {
+  if ($('from').value) return needFrom();
   load();
 }
 
@@ -454,7 +481,11 @@ function renderRoom(r) {
       <div class="slots">${free}</div></div>
     ${bookingForm(r)}
     <div class="card">${evs || '<div class="none">No reservations this day.</div>'}</div>`;
-  if (BOOK_PREFILL) { pickSlot(BOOK_PREFILL.start, BOOK_PREFILL.end); BOOK_PREFILL = null; }
+  if (BOOK_PREFILL) { const p = BOOK_PREFILL; BOOK_PREFILL = null; pickSlot(p.start, p.end, p.exact); }
+  else if ($('bStart')) {
+    const w = searchWindow(), f = r.free.find(x => toMin(x.end) > BOOK_MIN + 15);
+    if (w) setBookTimes(w.start, w.end, true); else if (f) setBookTimes(f.start, f.end, false); else setBookTimes('09:00', '18:00', false);
+  }
 }
 
 /* ---------------- Booking request by email (FWN Servicedesk) ---------------- */
@@ -467,12 +498,12 @@ let BOOK_LANG = (() => { try { return localStorage.getItem('rooms_lang') || 'en'
 // The "Need from/to" times from the Free rooms search, if both are set and valid.
 function searchWindow() {
   const f = $('from').value, t = $('to').value;
-  return f && t && toMin(t) > toMin(f) ? { start: f, end: t } : null;
+  return f && t && toMin(t) > toMin(f) ? { start: f, end: t, exact: true } : null;
 }
 // A tapped slot: use the searched window instead when it fits inside that slot.
 function fitWindow(start, end) {
   const w = searchWindow();
-  return w && toMin(w.start) >= toMin(start) && toMin(w.end) <= toMin(end) ? w : { start, end };
+  return w && toMin(w.start) >= toMin(start) && toMin(w.end) <= toMin(end) ? w : { start, end, exact: false };
 }
 
 function bookSlot(room, start, end) {
@@ -481,14 +512,17 @@ function bookSlot(room, start, end) {
   show('room');
 }
 
+
 function bookingForm(r) {
   const date = $('date').value;
   if (date < todayStr()) return '';
-  const next = searchWindow() || r.free[0] || { start: '', end: '' };
+  const pref = Number($('min').value);
+  const dur = DURS.indexOf(pref) >= 0 ? pref : 60;
   return `<div class="card book" id="bookCard"><h4>Request this room</h4>
     <div class="f">
-      <label>From<input type="time" id="bStart" step="900" value="${next.start}" oninput="checkBook()"></label>
-      <label>To<input type="time" id="bEnd" step="900" value="${next.end}" oninput="checkBook()"></label>
+      <label>Duration<select id="bDur" onchange="applyDur()">${DURS.map(d => `<option value="${d}"${d === dur ? ' selected' : ''}>${durLabel(d)}</option>`).join('')}</select></label>
+      <label>From<select id="bStart" onchange="applyDur()">${timeOptions(BOOK_MIN, BOOK_MAX - 15)}</select></label>
+      <label>To<select id="bEnd" onchange="checkBook()">${timeOptions(BOOK_MIN + 15, BOOK_MAX)}</select></label>
       <label>Email language<span class="lang">
         <button type="button" id="lEN" class="${BOOK_LANG === 'en' ? 'on' : ''}" onclick="setLang('en')">EN</button>
         <button type="button" id="lNL" class="${BOOK_LANG === 'nl' ? 'on' : ''}" onclick="setLang('nl')">NL</button></span></label>
@@ -496,14 +530,39 @@ function bookingForm(r) {
     <label>Meeting description<textarea id="bDesc" placeholder="e.g. Group meeting PKPD, 12 people" oninput="checkBook()"></textarea></label>
     <div class="warn" id="bWarn"></div>
     <button class="primary" onclick="sendBook()">Prepare email</button>
-    <div class="note">Opens your email app with a request to FWN Servicedesk. Nothing is sent until you press Send. Tap a free slot above to fill in the times.</div>
+    <div class="note">Opens your email app with a request to FWN Servicedesk. Nothing is sent until you press Send. Requests between 09:00 and 18:00. Tap a free slot above to fill in the times.</div>
   </div>`;
 }
 
-function pickSlot(start, end) {
-  if (!$('bStart')) return;
-  $('bStart').value = start; $('bEnd').value = end;
+// Start or duration changed: end = start + duration, capped at 18:00.
+function applyDur() {
+  const s = toMin($('bStart').value), d = Number($('bDur').value);
+  $('bEnd').value = toHHMM(Math.min(s + d, BOOK_MAX));
   checkBook();
+}
+
+// Fill the form from a slot or a searched window, kept within 09:00-18:00 on 15-minute steps.
+// exact (a searched window): use start and end as given. Otherwise (a free slot): start of the
+// slot, end = start + chosen duration, but not past the end of the slot.
+function setBookTimes(start, end, exact) {
+  const clamp = (m, lo, hi) => Math.max(lo, Math.min(hi, m));
+  const s = clamp(Math.ceil(toMin(start) / 15) * 15, BOOK_MIN, BOOK_MAX - 15);
+  const slotEnd = clamp(Math.floor(toMin(end) / 15) * 15, s + 15, BOOK_MAX);
+  let e;
+  if (exact) {
+    e = slotEnd;
+    if (DURS.indexOf(e - s) >= 0) $('bDur').value = String(e - s);
+  } else {
+    e = Math.min(s + Number($('bDur').value), slotEnd);
+  }
+  $('bStart').value = toHHMM(s);
+  $('bEnd').value = toHHMM(e);
+  checkBook();
+}
+
+function pickSlot(start, end, exact) {
+  if (!$('bStart')) return;
+  setBookTimes(start, end, !!exact);
   $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
   $('bDesc').focus({ preventScroll: true });
 }
