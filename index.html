@@ -22,6 +22,7 @@
   .offline { background:#fff2dd; color:var(--book); padding:2px 8px; border-radius:10px; font-size:12px; margin-left:6px; }
   header h1 { margin:0; font-size:18px; }
   header small { opacity:.75; }
+  #ver { font-size:12px; font-weight:400; opacity:.75; margin-left:4px; }
   main { max-width:860px; margin:0 auto; padding:16px; }
   .tabs { display:flex; gap:4px; margin-bottom:12px; }
   .tabs button { flex:1; padding:10px; border:1px solid var(--line); background:#fff; cursor:pointer; font:inherit; border-radius:8px; }
@@ -88,7 +89,7 @@
 </style>
 </head>
 <body>
-<header><h1>Gorlaeus Rooms</h1><small id="refresh">Loading…</small></header>
+<header><h1>Gorlaeus Rooms <span id="ver"></span></h1><small id="refresh">Loading…</small></header>
 <main>
   <div class="tabs">
     <button id="tFree" class="on" onclick="show('free')">Free rooms</button>
@@ -136,6 +137,10 @@
 </main>
 
 <script>
+// Shown in the header. Keep equal to VERSION in service-worker.js.
+const APP_VERSION = 'v12';
+document.getElementById('ver').textContent = APP_VERSION;
+
 let META = null, MODE = 'free';
 let FIND = false, FOUND = null;   // Room agenda: "Find dates" view, and the date opened from it
 const $ = id => document.getElementById(id);

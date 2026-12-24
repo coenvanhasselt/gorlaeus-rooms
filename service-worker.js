@@ -3,8 +3,9 @@
  * - App shell (page, config, icons): served from cache for a fast start, refreshed in the background.
  * - Room data (Apps Script JSON): network first; if offline or slow, the last saved copy.
  * Bump VERSION when you change files, so phones pick up the new version.
+ * Set APP_VERSION in index.html to the same value (shown in the app header).
  */
-const VERSION = 'v11';
+const VERSION = 'v12';
 const SHELL_CACHE = 'rooms-shell-' + VERSION;
 const DATA_CACHE = 'rooms-data';          // kept across versions: it's the offline copy
 const SHELL = [
