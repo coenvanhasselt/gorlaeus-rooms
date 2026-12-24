@@ -36,6 +36,7 @@
   .card.click:hover { border-color:var(--accent); }
   .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .room { font-weight:600; font-size:16px; }
+  .seats { font-weight:400; font-size:13px; color:var(--muted); margin-left:4px; white-space:nowrap; }
   .badge { font-size:12px; padding:2px 8px; border-radius:10px; font-weight:600; }
   .badge.free { background:var(--free-bg); color:var(--free); }
   .badge.busy { background:var(--busy-bg); color:var(--busy); }
@@ -86,6 +87,7 @@
   .note { color:var(--muted); font-size:12px; margin-top:6px; }
   .closed { background:var(--busy-bg); border-color:var(--busy); }
   .closed b { color:var(--busy); }
+  .note a { color:var(--accent); }
   .hide { display:none !important; }
   @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
 </style>
@@ -112,6 +114,11 @@
           <option value="0">any</option><option value="30">30 min</option>
           <option value="60" selected>1 hour</option><option value="120">2 hours</option>
           <option value="180">3 hours</option>
+        </select></label>
+      <label style="display:inline-flex">Min. seats
+        <select id="seats" onchange="load()">
+          <option value="0">any</option><option>20</option><option>30</option><option>40</option><option>50</option>
+          <option>60</option><option>80</option><option>100</option><option>150</option>
         </select></label>
       <button class="nav" id="nowBtn" onclick="freeNow()">Free now</button>
     </span>
@@ -140,7 +147,7 @@
 
 <script>
 // Shown in the header. Keep equal to VERSION in service-worker.js.
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 document.getElementById('ver').textContent = APP_VERSION;
 
 let META = null, MODE = 'free';
@@ -161,6 +168,10 @@ function timeOptions(from, to) {
   for (let m = from; m <= to; m += 15) h += `<option>${toHHMM(m)}</option>`;
   return h;
 }
+
+// Seats and ESViewer page per room, from config.js. Rooms missing there simply show no number.
+const roomInfo = room => (window.ROOMS_INFO || {})[room] || {};
+const seatsTag = room => roomInfo(room).seats ? ` <span class="seats">${roomInfo(room).seats} seats</span>` : '';
 
 // Closure days from config.js: returns the reason, or '' when the building is open.
 const closedOn = date => (window.ROOMS_CLOSED || {})[date] || '';
@@ -211,7 +222,7 @@ async function start() {
     if (!$('date').value || $('date').value === LAST_DAY) $('date').value = todayStr();
     LAST_DAY = todayStr();
     const keep = $('room').value;
-    $('room').innerHTML = m.rooms.map(r => `<option>${esc(r)}</option>`).join('');
+    $('room').innerHTML = m.rooms.map(r => `<option value="${esc(r)}">${esc(r)}${roomInfo(r).seats ? ' (' + roomInfo(r).seats + ')' : ''}</option>`).join('');
     if (keep && m.rooms.indexOf(keep) >= 0) $('room').value = keep;
     load();
   } catch (e) {
@@ -338,7 +349,9 @@ function load() {
   if (MODE === 'free') {
     if (closedOn(date)) { $('out').innerHTML = closedCard(date); return; }
     const from = $('from').value, to = $('to').value, win = from && to;
-    const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '');
+    const need = Number($('seats').value);   // rooms with unknown seats stay in the list
+    const list = META.rooms.filter(r => !(roomInfo(r).seats < need));
+    const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '', list);
     if (NOW) return renderNow(rooms);
     renderFree(rooms, from, to);
   } else if (FIND) {
@@ -382,10 +395,10 @@ function renderFree(rooms, from, to) {
     const slots = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="event.stopPropagation();bookSlot('${esc(r.room)}','${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('')
                                 : '<span class="none">No free slot of that length</span>';
     return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
-      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
+      <div class="row"><span class="room">${esc(r.room)}${seatsTag(r.room)}</span>${badge}</div>
       ${bar(r.events, win ? from : '', win ? to : '')}
       <div class="slots">${slots}</div></div>`;
-  }).join('') || '<div class="msg">No rooms in the data.</div>';
+  }).join('') || '<div class="msg">No rooms match.</div>';
 }
 
 // For each room: is it free at this minute, and until when (or busy until when).
@@ -410,7 +423,7 @@ function renderNow(rooms) {
     const o = toMin(META.open), c = toMin(META.close);
     const marker = n >= o && n <= c ? `<span class="now" style="left:${(n - o) / (c - o) * 100}%"></span>` : '';
     return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
-      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
+      <div class="row"><span class="room">${esc(r.room)}${seatsTag(r.room)}</span>${badge}</div>
       ${bar(r.events).replace('<div class="bar">', '<div class="bar">' + marker)}</div>`;
   }).join('') + `<div class="msg">Status at ${nowStr} today</div>`;
 }
@@ -575,9 +588,10 @@ function renderRoom(r) {
   }).join('');
   const free = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="pickSlot('${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('') : `<span class="none">${closedOn($('date').value) ? 'Closed' : 'Fully booked'}</span>`;
   $('out').innerHTML = `${closedOn($('date').value) ? closedCard($('date').value) : ''}<div class="card">
-      <div class="row"><span class="room">${esc(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
+      <div class="row"><span class="room">${esc(r.room)}${seatsTag(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
       ${bar(r.events)}
-      <div class="slots">${free}</div></div>
+      <div class="slots">${free}</div>
+      ${roomInfo(r.room).es ? `<div class="note"><a href="https://leidenuniv.esviewer.com/space/${roomInfo(r.room).es}/" target="_blank" rel="noopener">Room details and equipment (ESViewer)</a></div>` : ''}</div>
     ${bookingForm(r)}
     <div class="card">${evs || '<div class="none">No reservations this day.</div>'}</div>`;
   if (BOOK_PREFILL) { const p = BOOK_PREFILL; BOOK_PREFILL = null; pickSlot(p.start, p.end, p.exact); }

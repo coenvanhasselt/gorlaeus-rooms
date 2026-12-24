@@ -85,3 +85,38 @@ window.ROOMS_CLOSED = {
   "2030-12-25": "Christmas Day",
   "2030-12-26": "Boxing Day",
 };
+
+// Seats per room and the room's page number in ESViewer (https://leidenuniv.esviewer.com/space/<number>/).
+// Copied by hand from ESViewer on 24 Dec 2026. Room names must match SHOW_ROOMS in Code.gs.
+window.ROOMS_INFO = {
+  "BE.0.08": { seats: 45, es: 3555 },
+  "BE.0.10": { seats: 45, es: 3554 },
+  "BE.0.17": { seats: 80, es: 3552 },
+  "BE.0.18": { seats: 80, es: 3551 },
+  "BM.1.23": { seats: 100, es: 3547 },
+  "BM.1.26": { seats: 70, es: 3553 },
+  "BM.1.33": { seats: 100, es: 3548 },
+  "BW.0.05": { seats: 40, es: 3556 },
+  "BW.0.06": { seats: 40, es: 3557 },
+  "BW.0.07": { seats: 40, es: 3558 },
+  "BW.0.08": { seats: 40, es: 3559 },
+  "BW.0.17": { seats: 40, es: 3560 },
+  "BW.0.18": { seats: 40, es: 3561 },
+  "BW.0.19": { seats: 40, es: 3562 },
+  "BW.0.20": { seats: 40, es: 3563 },
+  "BW.0.29": { seats: 40, es: 3564 },
+  "BW.0.30": { seats: 40, es: 3565 },
+  "BW.0.31": { seats: 40, es: 3566 },
+  "BW.0.32": { seats: 40, es: 3567 },
+  "BW.0.39": { seats: 80, es: 3549 },
+  "BW.0.40": { seats: 80, es: 3550 },
+  "CM.1.26": { seats: 180, es: 3546 },
+  "DM.1.09": { seats: 50, es: 2696 },
+  "DM.1.15": { seats: 40, es: 2697 },
+  "DM.1.19": { seats: 40, es: 2702 },
+  "EM.1.09": { seats: 68, es: 2698 },
+  "EM1.17": { seats: 20, es: 3735 },
+  "EM1.19": { seats: 20, es: 3736 },
+  "EM1.21": { seats: 20, es: 3544 },
+  "GM4.13 Sem": { seats: 36, es: 3545 },
+};
