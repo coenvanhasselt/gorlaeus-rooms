@@ -56,7 +56,7 @@
   .kind.b { background:#fff2dd; color:var(--book); }
   .kind.t { background:#e8ecf7; color:var(--accent); }
   .msg { padding:20px; text-align:center; color:var(--muted); }
-  #freeCtl, #roomCtl, #dateCtl, #actCtl { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+  #freeCtl, #roomCtl, #dateCtl, #actCtl, #winCtl { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
   #actCtl { flex:1; }
   #q { flex:1; min-width:180px; }
   #soonBtn.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -99,7 +99,7 @@
   <div class="controls">
     <span id="dateCtl">
       <button class="nav" onclick="shift(-1)">‹</button>
-      <label>Date<input type="date" id="date" onchange="load()"></label>
+      <label><span id="dateLbl">Date</span><input type="date" id="date" onchange="load()"></label>
       <button class="nav" onclick="shift(1)">›</button>
       <button class="nav" onclick="goToday()">Today</button>
     </span>
@@ -111,15 +111,24 @@
           <option value="180">3 hours</option>
         </select></label>
       <button class="nav" id="nowBtn" onclick="freeNow()">Free now</button>
-      <label style="display:inline-flex">Need from<select id="from" onchange="needFrom()"></select></label>
-      <label style="display:inline-flex">to<select id="to" onchange="NOW=false;load()"></select></label>
     </span>
     <span id="actCtl" class="hide">
       <button class="nav on" id="soonBtn" onclick="nowAndSoon()">Now &amp; next hour</button>
       <input type="search" id="q" placeholder="Search activities…" oninput="searchSoon()">
     </span>
     <span id="roomCtl" class="hide">
+      <span class="lang">
+        <button type="button" id="fDay" class="on" onclick="setFind(false)">One day</button>
+        <button type="button" id="fDates" onclick="setFind(true)">Find dates</button></span>
       <label style="display:inline-flex">Room<select id="room" onchange="load()"></select></label>
+    </span>
+    <span id="winCtl">
+      <label style="display:inline-flex">Need from<select id="from" onchange="needFrom()"></select></label>
+      <label style="display:inline-flex">to<select id="to" onchange="NOW=false;load()"></select></label>
+      <label id="wdCtl" class="hide">Days<select id="wd" onchange="load()">
+        <option value="">Mon–Fri</option><option value="1">Mondays</option><option value="2">Tuesdays</option>
+        <option value="3">Wednesdays</option><option value="4">Thursdays</option><option value="5">Fridays</option>
+      </select></label>
     </span>
   </div>
 
@@ -128,6 +137,7 @@
 
 <script>
 let META = null, MODE = 'free';
+let FIND = false, FOUND = null;   // Room agenda: "Find dates" view, and the date opened from it
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
@@ -258,6 +268,12 @@ function show(mode) {
   $('tAct').classList.toggle('on', mode === 'act');
   $('actCtl').classList.toggle('hide', mode !== 'act');
   $('dateCtl').classList.toggle('hide', mode === 'act');
+  const find = mode === 'room' && FIND;
+  $('winCtl').classList.toggle('hide', !(mode === 'free' || find));
+  $('wdCtl').classList.toggle('hide', !find);
+  $('fDay').classList.toggle('on', !FIND);
+  $('fDates').classList.toggle('on', FIND);
+  $('dateLbl').textContent = find ? 'From date' : 'Date';
   load();
 }
 
@@ -314,6 +330,8 @@ function load() {
     const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '');
     if (NOW) return renderNow(rooms);
     renderFree(rooms, from, to);
+  } else if (FIND) {
+    renderFind(date);
   } else {
     const sel = $('room').value;
     renderRoom(dayRooms(date, 0, '', '', [sel])[0]);
@@ -375,7 +393,64 @@ function renderNow(rooms) {
   }).join('') + `<div class="msg">Status at ${nowStr} today</div>`;
 }
 
-function openRoom(room) { $('room').value = room; show('room'); }
+function openRoom(room) { FIND = false; $('room').value = room; show('room'); }
+
+/* ---------------- Find dates: when is one room free in a time window ---------------- */
+
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+function setFind(on) {
+  // Back from a date opened in the list: restore the original "From date".
+  if (on && !FIND && FOUND && $('date').value === FOUND.date) $('date').value = FOUND.from;
+  FOUND = null;
+  FIND = on;
+  show('room');
+}
+
+function openFound(date) {
+  FOUND = { date, from: $('date').value };
+  BOOK_PREFILL = searchWindow();
+  FIND = false;
+  $('date').value = date;
+  show('room');
+}
+
+function renderFind(from) {
+  const w = searchWindow(), room = $('room').value, today = todayStr();
+  if (!w) {
+    $('out').innerHTML = '<div class="msg">Pick a time window (Need from / to) to see the dates when ' + esc(room) + ' is free.</div>';
+    return;
+  }
+  // Never look past the last date in the data: later days would look free only because nothing is scheduled yet.
+  const last = Object.keys(BYDAY).sort().pop() || '';
+  const until = last < META.until ? last : META.until;
+  const wd = $('wd').value;
+  const long = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  let checked = 0, found = 0, month = '', html = '';
+  const first = from > today ? from : today;
+  for (const d = new Date(first + 'T12:00:00'); ymd(d) <= until; d.setDate(d.getDate() + 1)) {
+    const date = ymd(d), dow = d.getDay();
+    if (wd ? dow !== Number(wd) : dow === 0 || dow === 6) continue;
+    if (date === today && toMin(w.start) < nowMin()) continue;
+    checked++;
+    const day = BYDAY[date] || [], events = day.filter(e => e.room === room);
+    if (!isFree(events, w.start, w.end)) continue;
+    found++;
+    const m = d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    if (m !== month) { html += (month ? '</div>' : '') + `<h3>${m}</h3><div class="card">`; month = m; }
+    // The whole free stretch around the window.
+    const slot = freeSlots(events, 0).find(x => toMin(x.start) <= toMin(w.start) && toMin(x.end) >= toMin(w.end));
+    html += `<div class="act" onclick="openFound('${date}')">
+      <div class="time">${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
+      <div>${slot ? `<span class="slot">free ${slot.start}–${slot.end}</span>` : '<span class="slot">free</span>'}
+        ${day.length ? '' : '<div class="meta">Nothing scheduled in any room, building may be closed</div>'}</div></div>`;
+  }
+  if (month) html += '</div>';
+  const more = FULL ? '' : ' · <button class="linkbtn" onclick="searchFull()">search the full schedule</button>';
+  const range = until >= first ? `, ${long(new Date(first + 'T12:00:00'))} to ${long(new Date(until + 'T12:00:00'))}` : '';
+  $('out').innerHTML = `<div class="msg" style="padding:4px 0 10px">${esc(room)} is free ${w.start}–${w.end} on ${found} of ${checked} days${range}${more}</div>` +
+    (html || `<div class="msg">${checked ? 'No free dates in this period.' : 'No schedule data for this period.'}</div>`);
+}
 
 /* ---------------- Activities: now & next hour, and search ---------------- */
 
@@ -400,7 +475,7 @@ function actRow(e, when) {
       <div class="rooms">${rooms.map(esc).join(', ')}</div><div class="meta">${meta}</div></div></div>`;
 }
 
-function openAct(room, date) { $('room').value = room; $('date').value = date; show('room'); }
+function openAct(room, date) { FIND = false; $('room').value = room; $('date').value = date; show('room'); }
 
 function nowAndSoon() { $('q').value = ''; renderAct(); }
 
@@ -508,6 +583,7 @@ function fitWindow(start, end) {
 
 function bookSlot(room, start, end) {
   BOOK_PREFILL = fitWindow(start, end);
+  FIND = false;
   $('room').value = room;
   show('room');
 }
