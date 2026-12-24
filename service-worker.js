@@ -5,7 +5,7 @@
  * Bump VERSION when you change files, so phones pick up the new version.
  * Set APP_VERSION in index.html to the same value (shown in the app header).
  */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const SHELL_CACHE = 'rooms-shell-' + VERSION;
 const DATA_CACHE = 'rooms-data';          // kept across versions: it's the offline copy
 const SHELL = [

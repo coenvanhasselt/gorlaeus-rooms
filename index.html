@@ -35,12 +35,12 @@ applyTheme();
 </script>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#6b7380; --line:#e3e6eb;
-          --busy:#d9534f; --busy-bg:#fbe9e8; --free:#2e8b57; --free-bg:#e6f4ec; --accent:#001158; --book:#b36b00;
-          --head:#001158; --link:#001158; --book-bg:#fff2dd; --teach-bg:#e8ecf7; color-scheme:light; }
+          --busy:#d9534f; --busy-bg:#fbe9e8; --free:#2e8b57; --free-bg:#e6f4ec; --accent:#001158; --book:#8f5400;
+          --head:#001158; --link:#001158; --book-bg:#ffe9c7; --teach-bg:#d9e0f5; color-scheme:light; }
   /* Dark theme: data-theme is set by the script above (phone setting, or the header button). */
   :root[data-theme="dark"] { --bg:#0f141d; --card:#1a212d; --ink:#e6e9ef; --muted:#9aa5b5; --line:#333e4e;
           --busy:#f0807b; --busy-bg:#3d2224; --free:#6fcf97; --free-bg:#1c3a2a; --accent:#3450b8; --book:#f0b45c;
-          --head:#0a1645; --link:#9db4ff; --book-bg:#3d2f17; --teach-bg:#263150; color-scheme:dark; }
+          --head:#0a1645; --link:#9db4ff; --book-bg:#4d3a18; --teach-bg:#31427a; color-scheme:dark; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
   header { position:relative; background:var(--head); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 16px 14px; }
@@ -113,6 +113,25 @@ applyTheme();
   .note { color:var(--muted); font-size:12px; margin-top:6px; }
   .closed { background:var(--busy-bg); border-color:var(--busy); }
   .closed b { color:var(--busy); }
+  .grid { margin-top:10px; font-size:12px; }
+  .gr { display:grid; grid-template-columns:72px 1fr; align-items:center; }
+  .gr.mon { margin-top:8px; }
+  .gd { cursor:pointer; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .gd:hover { text-decoration:underline; }
+  .gt { position:relative; height:28px; cursor:pointer; overflow:hidden; border:1px solid var(--line); border-top-width:0;
+        background:repeating-linear-gradient(to right, transparent 0 calc(100%/9 - 1px), var(--line) calc(100%/9 - 1px) calc(100%/9)); }
+  .gr.mon .gt { border-top-width:1px; }
+  .gh .gt { display:grid; grid-template-columns:repeat(9,1fr); height:auto; border:none; background:none; color:var(--muted); font-size:11px; cursor:default; }
+  .gr.gh + .gr.mon { margin-top:0; }
+  .gb { position:absolute; top:2px; bottom:2px; border-radius:4px; padding:0 4px; font-size:11px; line-height:23px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-left:3px solid; }
+  .gb.t { background:var(--teach-bg); color:var(--link); }
+  .gb.b { background:var(--book-bg); color:var(--book); }
+  .gt.off { background:var(--bg); }
+  .gt.off i { position:absolute; left:6px; line-height:27px; color:var(--muted); white-space:nowrap; }
+  .gr.today .gd { font-weight:700; color:var(--link); }
+  .gr.past { opacity:.5; }
+  .gnow { position:absolute; top:0; bottom:0; width:2px; background:var(--busy); }
+  .note .kind { margin:0 6px 0 0; }
   .note a { color:var(--link); }
   .hide { display:none !important; }
   @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
@@ -156,8 +175,9 @@ applyTheme();
     </span>
     <span id="roomCtl" class="hide">
       <span class="lang">
-        <button type="button" id="fDay" class="on" onclick="setFind(false)">One day</button>
-        <button type="button" id="fDates" onclick="setFind(true)">Find dates</button></span>
+        <button type="button" id="fDay" class="on" onclick="setView('day')">One day</button>
+        <button type="button" id="fGrid" onclick="setView('grid')">Grid</button>
+        <button type="button" id="fDates" onclick="setView('find')">Find dates</button></span>
       <label style="display:inline-flex">Room<select id="room" onchange="load()"></select></label>
     </span>
     <span id="winCtl">
@@ -175,11 +195,11 @@ applyTheme();
 
 <script>
 // Shown in the header. Keep equal to VERSION in service-worker.js.
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 document.getElementById('ver').textContent = APP_VERSION;
 
 let META = null, MODE = 'free';
-let FIND = false, FOUND = null;   // Room agenda: "Find dates" view, and the date opened from it
+let VIEW = 'day', FOUND = null;   // Room agenda view: 'day', 'grid' or 'find'; and the date opened from grid or find
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
@@ -317,12 +337,13 @@ function show(mode) {
   $('tAct').classList.toggle('on', mode === 'act');
   $('actCtl').classList.toggle('hide', mode !== 'act');
   $('dateCtl').classList.toggle('hide', mode === 'act');
-  const find = mode === 'room' && FIND;
+  const find = mode === 'room' && VIEW === 'find', grid = mode === 'room' && VIEW === 'grid';
   $('winCtl').classList.toggle('hide', !(mode === 'free' || find));
   $('wdCtl').classList.toggle('hide', !find);
-  $('fDay').classList.toggle('on', !FIND);
-  $('fDates').classList.toggle('on', FIND);
-  $('dateLbl').textContent = find ? 'From date' : 'Date';
+  $('fDay').classList.toggle('on', VIEW === 'day');
+  $('fGrid').classList.toggle('on', VIEW === 'grid');
+  $('fDates').classList.toggle('on', VIEW === 'find');
+  $('dateLbl').textContent = find ? 'From date' : grid ? 'From week of' : 'Date';
   load();
 }
 
@@ -335,6 +356,7 @@ function goToday() { $('date').value = todayStr(); load(); }
 
 function shift(days) {
   const d = new Date($('date').value + 'T12:00:00');
+  if (MODE === 'room' && VIEW === 'grid') days *= GRID_WEEKS * 7;   // arrows flip a whole grid page
   d.setDate(d.getDate() + days);
   $('date').value = d.toISOString().slice(0, 10);
   load();
@@ -382,8 +404,10 @@ function load() {
     const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '', list);
     if (NOW) return renderNow(rooms);
     renderFree(rooms, from, to);
-  } else if (FIND) {
+  } else if (VIEW === 'find') {
     renderFind(date);
+  } else if (VIEW === 'grid') {
+    renderGrid(date);
   } else {
     const sel = $('room').value;
     renderRoom(dayRooms(date, 0, '', '', [sel])[0]);
@@ -456,27 +480,29 @@ function renderNow(rooms) {
   }).join('') + `<div class="msg">Status at ${nowStr} today</div>`;
 }
 
-function openRoom(room) { FIND = false; $('room').value = room; show('room'); }
+function openRoom(room) { VIEW = 'day'; $('room').value = room; show('room'); }
 
 /* ---------------- Find dates: when is one room free in a time window ---------------- */
 
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 
-function setFind(on) {
-  // Back from a date opened in the list: restore the original "From date".
-  if (on && !FIND && FOUND && $('date').value === FOUND.date) $('date').value = FOUND.from;
+function setView(v) {
+  // Back from a date opened in the grid or list: restore the date that view started from.
+  if (VIEW === 'day' && FOUND && FOUND.view === v && $('date').value === FOUND.date) $('date').value = FOUND.from;
   FOUND = null;
-  FIND = on;
+  VIEW = v;
   show('room');
 }
 
-function openFound(date) {
-  FOUND = { date, from: $('date').value };
-  BOOK_PREFILL = searchWindow();
-  FIND = false;
+// Open one day from the grid or the list, optionally with times for the booking form.
+function openDay(date, prefill) {
+  FOUND = { date, from: $('date').value, view: VIEW };
+  BOOK_PREFILL = prefill || null;
+  VIEW = 'day';
   $('date').value = date;
   show('room');
 }
+function openFound(date) { openDay(date, searchWindow()); }
 
 function renderFind(from) {
   const w = searchWindow(), room = $('room').value, today = todayStr();
@@ -516,6 +542,55 @@ function renderFind(from) {
     (html || `<div class="msg">${checked ? 'No free dates in this period.' : 'No schedule data for this period.'}</div>`);
 }
 
+/* ---------------- Grid: one room, rows = weekdays, columns = hours 09:00-18:00 ---------------- */
+
+const GRID_WEEKS = 4;
+
+function renderGrid(date) {
+  // First row: Monday of the chosen week (the next Monday when the date is in a weekend).
+  const d0 = new Date(date + 'T12:00:00'), dow = d0.getDay();
+  d0.setDate(d0.getDate() + (dow === 0 ? 1 : dow === 6 ? 2 : 1 - dow));
+  const dEnd = new Date(d0); dEnd.setDate(dEnd.getDate() + GRID_WEEKS * 7 - 3);
+  if (needFull(ymd(dEnd)) || needFull(ymd(d0))) return;
+
+  const room = $('room').value, today = todayStr(), span = BOOK_MAX - BOOK_MIN;
+  const last = FULL ? Object.keys(BYDAY).sort().pop() || '' : META.until;
+  const pct = m => (m - BOOK_MIN) / span * 100;
+  const short = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  let hours = '', rows = '';
+  for (let m = BOOK_MIN; m < BOOK_MAX; m += 60) hours += `<span>${toHHMM(m).slice(0, 2)}</span>`;
+
+  for (const d = new Date(d0); d <= dEnd; d.setDate(d.getDate() + 1)) {
+    if (d.getDay() === 0 || d.getDay() === 6) continue;
+    const day = ymd(d), closed = closedOn(day), noData = day < META.since || day > last;
+    const blocks = (BYDAY[day] || []).filter(e => e.room === room).map(e => {
+      const a = Math.max(BOOK_MIN, toMin(e.start)), b = Math.min(BOOK_MAX, toMin(e.end));
+      return b <= a ? '' : `<span class="gb ${e.kind === 'Room booking' ? 'b' : 't'}" style="left:${pct(a)}%;width:${(b - a) / span * 100}%"
+        title="${e.start}–${e.end} ${esc(e.title)}" onclick="event.stopPropagation();openDay('${day}')">${esc(e.title)}</span>`;
+    }).join('');
+    const now = day === today && nowMin() >= BOOK_MIN && nowMin() <= BOOK_MAX ? `<span class="gnow" style="left:${pct(nowMin())}%"></span>` : '';
+    const text = closed ? 'Closed: ' + closed : noData ? 'No schedule data' : '';
+    rows += `<div class="gr${d.getDay() === 1 ? ' mon' : ''}${day === today ? ' today' : ''}${day < today ? ' past' : ''}">
+      <span class="gd" onclick="openDay('${day}')">${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}</span>
+      <div class="gt${text ? ' off' : ''}" onclick="gridTap(event, '${day}')">${text ? `<i>${esc(text)}</i>` : ''}${blocks}${now}</div></div>`;
+  }
+  $('out').innerHTML = `<div class="card">
+    <div class="row"><span class="room">${esc(room)}${seatsTag(room)}</span><span class="meta">${short(d0)} – ${short(dEnd)}</span></div>
+    <div class="grid"><div class="gr gh"><span></span><div class="gt">${hours}</div></div>${rows}</div>
+    <div class="note"><span class="kind t">teaching</span><span class="kind b">booking</span> Tap an empty spot to request that time, or a date or block to open the day. Shows 09:00–18:00 only.</div></div>`;
+}
+
+// Tap on an empty spot: open that day with the tapped hour in the booking form.
+function gridTap(ev, date) {
+  const box = ev.currentTarget.getBoundingClientRect();
+  const m = Math.min(BOOK_MAX - 1, BOOK_MIN + Math.floor((ev.clientX - box.left) / box.width * (BOOK_MAX - BOOK_MIN)));
+  const events = (BYDAY[date] || []).filter(e => e.room === $('room').value);
+  const slot = closedOn(date) ? null : freeSlots(events, 0).find(x => toMin(x.start) <= m && toMin(x.end) > m);
+  const start = slot ? Math.max(toMin(slot.start), Math.floor(m / 60) * 60) : 0;
+  const past = date < todayStr() || (date === todayStr() && start < nowMin());
+  openDay(date, slot && !past ? { start: toHHMM(start), end: slot.end, exact: false } : null);
+}
+
 /* ---------------- Activities: now & next hour, and search ---------------- */
 
 // One activity can occupy several rooms: merge those rows into one entry.
@@ -539,7 +614,7 @@ function actRow(e, when) {
       <div class="rooms">${rooms.map(esc).join(', ')}</div><div class="meta">${meta}</div></div></div>`;
 }
 
-function openAct(room, date) { FIND = false; $('room').value = room; $('date').value = date; show('room'); }
+function openAct(room, date) { VIEW = 'day'; $('room').value = room; $('date').value = date; show('room'); }
 
 function nowAndSoon() { $('q').value = ''; renderAct(); }
 
@@ -649,7 +724,7 @@ function fitWindow(start, end) {
 
 function bookSlot(room, start, end) {
   BOOK_PREFILL = fitWindow(start, end);
-  FIND = false;
+  VIEW = 'day';
   $('room').value = room;
   show('room');
 }
