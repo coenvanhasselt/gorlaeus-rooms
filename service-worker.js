@@ -4,7 +4,7 @@
  * - Room data (Apps Script JSON): network first; if offline or slow, the last saved copy.
  * Bump VERSION when you change files, so phones pick up the new version.
  */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL_CACHE = 'rooms-shell-' + VERSION;
 const DATA_CACHE = 'rooms-data';          // kept across versions: it's the offline copy
 const SHELL = [

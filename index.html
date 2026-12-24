@@ -464,8 +464,19 @@ let BOOK_PREFILL = null;
 let BOOK_LANG = (() => { try { return localStorage.getItem('rooms_lang') || 'en'; } catch (e) { return 'en'; } })();
 
 
+// The "Need from/to" times from the Free rooms search, if both are set and valid.
+function searchWindow() {
+  const f = $('from').value, t = $('to').value;
+  return f && t && toMin(t) > toMin(f) ? { start: f, end: t } : null;
+}
+// A tapped slot: use the searched window instead when it fits inside that slot.
+function fitWindow(start, end) {
+  const w = searchWindow();
+  return w && toMin(w.start) >= toMin(start) && toMin(w.end) <= toMin(end) ? w : { start, end };
+}
+
 function bookSlot(room, start, end) {
-  BOOK_PREFILL = { start, end };
+  BOOK_PREFILL = fitWindow(start, end);
   $('room').value = room;
   show('room');
 }
@@ -473,7 +484,7 @@ function bookSlot(room, start, end) {
 function bookingForm(r) {
   const date = $('date').value;
   if (date < todayStr()) return '';
-  const next = r.free[0] || { start: '', end: '' };
+  const next = searchWindow() || r.free[0] || { start: '', end: '' };
   return `<div class="card book" id="bookCard"><h4>Request this room</h4>
     <div class="f">
       <label>From<input type="time" id="bStart" step="900" value="${next.start}" oninput="checkBook()"></label>
@@ -491,6 +502,7 @@ function bookingForm(r) {
 
 function pickSlot(start, end) {
   if (!$('bStart')) return;
+  ({ start, end } = fitWindow(start, end));
   $('bStart').value = start; $('bEnd').value = end;
   checkBook();
   $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
