@@ -71,8 +71,18 @@
   h3:first-child { margin-top:0; }
   .linkbtn { background:none; border:none; color:var(--accent); text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
   @media (max-width:520px) { .act { grid-template-columns:1fr; gap:2px; } }
-  .rmeta { font-size:12px; color:var(--muted); font-weight:400; margin-left:6px; }
-  .src { font-size:11px; padding:1px 6px; border-radius:4px; background:#efe9fb; color:#5b3fa8; margin-left:6px; vertical-align:middle; font-weight:600; }
+  .slot.pick { cursor:pointer; }
+  .slot.pick:hover { outline:1px solid var(--free); }
+  .book h4 { margin:0 0 8px; font-size:15px; }
+  .book .f { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; margin-bottom:8px; }
+  .book label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  .book textarea { font:inherit; width:100%; min-height:70px; padding:7px 9px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
+  .lang { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .lang button { border:none; background:#fff; padding:7px 10px; cursor:pointer; font:inherit; }
+  .lang button.on { background:var(--accent); color:#fff; }
+  .primary { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:9px 14px; font:inherit; font-weight:600; cursor:pointer; }
+  .warn { color:var(--busy); font-size:13px; margin:6px 0; }
+  .note { color:var(--muted); font-size:12px; margin-top:6px; }
   .hide { display:none !important; }
   @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
 </style>
@@ -94,12 +104,6 @@
       <button class="nav" onclick="goToday()">Today</button>
     </span>
     <span id="freeCtl">
-      <label style="display:inline-flex">Rooms
-        <select id="src" onchange="saveSrc();load()">
-          <option value="teach">Teaching rooms</option>
-          <option value="okku">Meeting rooms (Okku)</option>
-          <option value="all">All</option>
-        </select></label>
       <label style="display:inline-flex">Min. free
         <select id="min" onchange="load()">
           <option value="0">any</option><option value="30">30 min</option>
@@ -134,37 +138,21 @@ let BYDAY = {};
 let FULL = false, LOADING_FULL = false;
 
 // Index events by date once; every later view is a local lookup.
+// e[10] (course code) is sent by Code.gs from v7 on; older backends leave it empty.
 function ingest(m) {
   BYDAY = {};
   for (const e of m.events) {
     const ev = { date: e[0], start: e[1], end: e[2], room: e[3], title: e[4], type: e[5],
-                 kind: e[6] ? 'Room booking' : 'Teaching', staff: e[7], size: e[8], id: e[9] };
+                 kind: e[6] ? 'Room booking' : 'Teaching', staff: e[7], size: e[8], id: e[9], code: e[10] || '' };
     (BYDAY[ev.date] = BYDAY[ev.date] || []).push(ev);
   }
   META = m;
-  OKKU = new Set(m.okkuRooms || []);
   FULL = m.mode === 'full';
 }
 
-// ---- Room lists: teaching rooms (MyTimetable) and Okku meeting rooms ----
-let OKKU = new Set();
-function srcRooms() {
-  const v = $('src').value;
-  const t = META.rooms || [], o = META.okkuRooms || [];
-  return v === 'okku' ? o : v === 'all' ? t.concat(o) : t;
-}
-function isOkku(room) { return OKKU.has(room); }
-function roomTag(room) {
-  if (!isOkku(room)) return '';
-  const f = (META.okkuFloors || {})[room];
-  return `<span class="src">Okku</span>${f ? `<span class="rmeta">${esc(f)}</span>` : ''}`;
-}
-function saveSrc() { try { localStorage.setItem('rooms_src', $('src').value); } catch (e) {} }
-try { const v = localStorage.getItem('rooms_src'); if (v) document.getElementById('src').value = v; } catch (e) {}
-
 // ---- Data from the Apps Script JSON route (URL set in config.js) ----
 const API = (window.ROOMS_API || '').trim();
-let LAST_FETCH = 0;
+let LAST_FETCH = 0, LAST_DAY = '';
 
 async function fetchData(mode) {
   if (!API || API.indexOf('PASTE') >= 0) throw new Error('Set your Apps Script URL in config.js');
@@ -177,7 +165,7 @@ async function fetchData(mode) {
 }
 
 function showStatus(m) {
-  const base = 'Data refreshed ' + (m.lastRefresh || 'unknown') + (m.okkuUpdated ? ' · Okku ' + m.okkuUpdated : '') + ' · open ' + m.open + '–' + m.close;
+  const base = 'Data refreshed ' + (m.lastRefresh || 'unknown') + ' · open ' + m.open + '–' + m.close;
   $('refresh').innerHTML = esc(base) + (m._offline
     ? '<span class="offline">Offline · saved data from ' + esc((m.generated || '').slice(0, 16).replace('T', ' ')) + '</span>' : '');
 }
@@ -189,13 +177,12 @@ async function start() {
     LAST_FETCH = Date.now();
     ingest(m);
     showStatus(m);
-    if (!$('date').value) $('date').value = todayStr();
+    // Empty date, or still on "today" from a previous day (app left open overnight): move to today.
+    if (!$('date').value || $('date').value === LAST_DAY) $('date').value = todayStr();
+    LAST_DAY = todayStr();
     const keep = $('room').value;
-    const opts = list => list.map(r => `<option>${esc(r)}</option>`).join('');
-    $('room').innerHTML = (m.okkuRooms && m.okkuRooms.length)
-      ? `<optgroup label="Teaching rooms">${opts(m.rooms)}</optgroup><optgroup label="Meeting rooms (Okku)">${opts(m.okkuRooms)}</optgroup>`
-      : opts(m.rooms);
-    if (keep && (m.rooms.concat(m.okkuRooms || [])).indexOf(keep) >= 0) $('room').value = keep;
+    $('room').innerHTML = m.rooms.map(r => `<option>${esc(r)}</option>`).join('');
+    if (keep && m.rooms.indexOf(keep) >= 0) $('room').value = keep;
     load();
   } catch (e) {
     $('refresh').textContent = 'No data';
@@ -204,9 +191,10 @@ async function start() {
 }
 start();
 
-// Installed apps stay open for days: reload data when brought back after 30+ minutes.
+// Installed apps stay open for days: reload data when brought back after 30+ minutes or on a new day.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Date.now() - LAST_FETCH > 30 * 60 * 1000) start();
+  if (document.visibilityState === 'visible' &&
+      (Date.now() - LAST_FETCH > 30 * 60 * 1000 || todayStr() !== LAST_DAY)) start();
 });
 
 if ('serviceWorker' in navigator) {
@@ -243,7 +231,7 @@ const isFree = (events, f, t) => !events.some(e => toMin(e.start) < toMin(t) && 
 
 function dayRooms(date, minMinutes, from, to, list) {
   const day = BYDAY[date] || [];
-  return (list || srcRooms()).map(room => {
+  return (list || META.rooms).map(room => {
     const events = day.filter(e => e.room === room).sort((a, b) => a.start.localeCompare(b.start));
     return { room, events, free: freeSlots(events, minMinutes), windowFree: from && to ? isFree(events, from, to) : null };
   });
@@ -324,10 +312,10 @@ function renderFree(rooms, from, to) {
   $('out').innerHTML = rooms.map(r => {
     const badge = win ? `<span class="badge ${r.windowFree ? 'free' : 'busy'}">${r.windowFree ? 'Free ' + from + '–' + to : 'Busy then'}</span>`
                       : (r.free.length ? '' : '<span class="badge busy">Fully booked</span>');
-    const slots = r.free.length ? r.free.map(s => `<span class="slot">${s.start}–${s.end}</span>`).join('')
+    const slots = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="event.stopPropagation();bookSlot('${esc(r.room)}','${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('')
                                 : '<span class="none">No free slot of that length</span>';
     return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
-      <div class="row"><span class="room">${esc(r.room)}${roomTag(r.room)}</span>${badge}</div>
+      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
       ${bar(r.events, win ? from : '', win ? to : '')}
       <div class="slots">${slots}</div></div>`;
   }).join('') || '<div class="msg">No rooms in the data.</div>';
@@ -355,7 +343,7 @@ function renderNow(rooms) {
     const o = toMin(META.open), c = toMin(META.close);
     const marker = n >= o && n <= c ? `<span class="now" style="left:${(n - o) / (c - o) * 100}%"></span>` : '';
     return `<div class="card click" onclick="openRoom('${esc(r.room)}')">
-      <div class="row"><span class="room">${esc(r.room)}${roomTag(r.room)}</span>${badge}</div>
+      <div class="row"><span class="room">${esc(r.room)}</span>${badge}</div>
       ${bar(r.events).replace('<div class="bar">', '<div class="bar">' + marker)}</div>`;
   }).join('') + `<div class="msg">Status at ${nowStr} today</div>`;
 }
@@ -377,7 +365,7 @@ function mergeRooms(events) {
 
 function actRow(e, when) {
   const kind = e.kind === 'Room booking' ? '<span class="kind b">booking</span>' : '<span class="kind t">teaching</span>';
-  const meta = [e.type, e.size && e.size !== '0' && (e.size + ' people')].filter(Boolean).map(esc).join(' · ');
+  const meta = [e.code, e.type, e.size && e.size !== '0' && (e.size + ' people')].filter(Boolean).map(esc).join(' · ');
   const rooms = e.rooms.slice().sort();
   return `<div class="act" onclick="openAct('${esc(rooms[0])}','${e.date}')">
     <div><div class="time">${e.start}–${e.end}</div>${when || ''}</div>
@@ -416,7 +404,7 @@ function renderSearch(q) {
   for (const d of Object.keys(BYDAY)) {
     if (d < today) continue;
     for (const e of BYDAY[d]) {
-      const hay = (e.title + ' ' + e.type + ' ' + e.room + ' ' + e.kind).toLowerCase();
+      const hay = (e.title + ' ' + e.code + ' ' + e.type + ' ' + e.room + ' ' + e.kind).toLowerCase();
       if (terms.every(t => hay.includes(t))) rows.push(e);
     }
   }
@@ -454,18 +442,103 @@ function searchFull() {
 function renderRoom(r) {
   const evs = r.events.map(e => {
     const kind = e.kind === 'Room booking' ? '<span class="kind b">booking</span>' : '<span class="kind t">teaching</span>';
-    const meta = [e.type, e.size && e.size !== '0' && (e.size + ' people'), e.id && ('ID ' + e.id)]
+    const meta = [e.code, e.type, e.size && e.size !== '0' && (e.size + ' people'), e.id && ('ID ' + e.id)]
                  .filter(Boolean).map(esc).join(' · ');
     return `<div class="ev"><div class="time">${e.start}–${e.end}</div>
       <div><span class="title">${esc(e.title)}</span>${kind}<div class="meta">${meta}</div></div></div>`;
   }).join('');
-  const free = r.free.length ? r.free.map(s => `<span class="slot">${s.start}–${s.end}</span>`).join('') : '<span class="none">Fully booked</span>';
+  const free = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="pickSlot('${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('') : '<span class="none">Fully booked</span>';
   $('out').innerHTML = `<div class="card">
-      <div class="row"><span class="room">${esc(r.room)}${roomTag(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
+      <div class="row"><span class="room">${esc(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
       ${bar(r.events)}
       <div class="slots">${free}</div></div>
+    ${bookingForm(r)}
     <div class="card">${evs || '<div class="none">No reservations this day.</div>'}</div>`;
+  if (BOOK_PREFILL) { pickSlot(BOOK_PREFILL.start, BOOK_PREFILL.end); BOOK_PREFILL = null; }
 }
+
+/* ---------------- Booking request by email (FWN Servicedesk) ---------------- */
+
+const BOOK_TO = 'servicedesk@science.leidenuniv.nl';
+let BOOK_PREFILL = null;
+let BOOK_LANG = (() => { try { return localStorage.getItem('rooms_lang') || 'en'; } catch (e) { return 'en'; } })();
+
+
+function bookSlot(room, start, end) {
+  BOOK_PREFILL = { start, end };
+  $('room').value = room;
+  show('room');
+}
+
+function bookingForm(r) {
+  const date = $('date').value;
+  if (date < todayStr()) return '';
+  const next = r.free[0] || { start: '', end: '' };
+  return `<div class="card book" id="bookCard"><h4>Request this room</h4>
+    <div class="f">
+      <label>From<input type="time" id="bStart" step="900" value="${next.start}" oninput="checkBook()"></label>
+      <label>To<input type="time" id="bEnd" step="900" value="${next.end}" oninput="checkBook()"></label>
+      <label>Email language<span class="lang">
+        <button type="button" id="lEN" class="${BOOK_LANG === 'en' ? 'on' : ''}" onclick="setLang('en')">EN</button>
+        <button type="button" id="lNL" class="${BOOK_LANG === 'nl' ? 'on' : ''}" onclick="setLang('nl')">NL</button></span></label>
+    </div>
+    <label>Meeting description<textarea id="bDesc" placeholder="e.g. Group meeting PKPD, 12 people" oninput="checkBook()"></textarea></label>
+    <div class="warn" id="bWarn"></div>
+    <button class="primary" onclick="sendBook()">Prepare email</button>
+    <div class="note">Opens your email app with a request to FWN Servicedesk. Nothing is sent until you press Send. Tap a free slot above to fill in the times.</div>
+  </div>`;
+}
+
+function pickSlot(start, end) {
+  if (!$('bStart')) return;
+  $('bStart').value = start; $('bEnd').value = end;
+  checkBook();
+  $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('bDesc').focus({ preventScroll: true });
+}
+
+function setLang(l) {
+  BOOK_LANG = l;
+  try { localStorage.setItem('rooms_lang', l); } catch (e) {}
+  $('lEN').classList.toggle('on', l === 'en');
+  $('lNL').classList.toggle('on', l === 'nl');
+}
+
+// Returns an error message, or '' when the request can be prepared. Overlaps only warn.
+function checkBook(final) {
+  const s = $('bStart').value, e = $('bEnd').value, d = $('bDesc').value.trim();
+  let msg = '';
+  if (!s || !e) msg = final ? 'Fill in a start and end time.' : '';
+  else if (toMin(e) <= toMin(s)) msg = 'The end time must be after the start time.';
+  else if ($('date').value === todayStr() && toMin(s) < nowMin()) msg = 'That start time has already passed.';
+  else if (final && !d) msg = 'Please enter a meeting description.';
+  let warn = '';
+  if (!msg && s && e) {
+    const clash = (BYDAY[$('date').value] || []).filter(x => x.room === $('room').value && toMin(x.start) < toMin(e) && toMin(x.end) > toMin(s));
+    if (clash.length) warn = 'Note: this overlaps with ' + clash.map(x => x.start + '–' + x.end + ' ' + x.title).join('; ') + '.';
+  }
+  $('bWarn').textContent = msg || warn;
+  return msg;
+}
+
+function sendBook() {
+  if (checkBook(true)) { $('bDesc').focus(); return; }
+  const room = $('room').value;
+  const date = new Date($('date').value + 'T12:00:00');
+  const s = $('bStart').value, e = $('bEnd').value, desc = $('bDesc').value.trim();
+  let subject, body;
+  if (BOOK_LANG === 'nl') {
+    const d = date.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    subject = `Verzoek tot reservering zaal ${room} ${d} ${s}-${e}`;
+    body = `Hallo,\n\nIk wil graag zaal ${room} reserveren op ${d} van ${s} tot ${e}.\n\nOmschrijving bijeenkomst: ${desc}\n\nMet vriendelijke groet,\n`;
+  } else {
+    const d = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    subject = `Request to reserve room ${room} ${d} ${s}-${e}`;
+    body = `Hello,\n\nI would like to reserve room ${room} on ${d} from ${s} to ${e}.\n\nMeeting description: ${desc}\n\nKind regards,\n`;
+  }
+  openMail('mailto:' + BOOK_TO + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body.replace(/\n/g, '\r\n')));
+}
+function openMail(url) { location.href = url; }
 </script>
 </body>
 </html>

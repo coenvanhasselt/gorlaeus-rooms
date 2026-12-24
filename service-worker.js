@@ -4,7 +4,7 @@
  * - Room data (Apps Script JSON): network first; if offline or slow, the last saved copy.
  * Bump VERSION when you change files, so phones pick up the new version.
  */
-const VERSION = 'v4';
+const VERSION = 'v7';
 const SHELL_CACHE = 'rooms-shell-' + VERSION;
 const DATA_CACHE = 'rooms-data';          // kept across versions: it's the offline copy
 const SHELL = [
@@ -14,6 +14,7 @@ const SHELL = [
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png'
 ];
 const NETWORK_TIMEOUT_MS = 10000;
