@@ -84,6 +84,8 @@
   .primary { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:9px 14px; font:inherit; font-weight:600; cursor:pointer; }
   .warn { color:var(--busy); font-size:13px; margin:6px 0; }
   .note { color:var(--muted); font-size:12px; margin-top:6px; }
+  .closed { background:var(--busy-bg); border-color:var(--busy); }
+  .closed b { color:var(--busy); }
   .hide { display:none !important; }
   @media (max-width:520px) { .ev { grid-template-columns:1fr; gap:2px; } }
 </style>
@@ -138,7 +140,7 @@
 
 <script>
 // Shown in the header. Keep equal to VERSION in service-worker.js.
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
 document.getElementById('ver').textContent = APP_VERSION;
 
 let META = null, MODE = 'free';
@@ -159,6 +161,9 @@ function timeOptions(from, to) {
   for (let m = from; m <= to; m += 15) h += `<option>${toHHMM(m)}</option>`;
   return h;
 }
+
+// Closure days from config.js: returns the reason, or '' when the building is open.
+const closedOn = date => (window.ROOMS_CLOSED || {})[date] || '';
 
 let FULL = false, LOADING_FULL = false;
 
@@ -258,7 +263,7 @@ function dayRooms(date, minMinutes, from, to, list) {
   const day = BYDAY[date] || [];
   return (list || META.rooms).map(room => {
     const events = day.filter(e => e.room === room).sort((a, b) => a.start.localeCompare(b.start));
-    return { room, events, free: freeSlots(events, minMinutes), windowFree: from && to ? isFree(events, from, to) : null };
+    return { room, events, free: closedOn(date) ? [] : freeSlots(events, minMinutes), windowFree: from && to ? isFree(events, from, to) : null };
   });
 }
 
@@ -331,6 +336,7 @@ function load() {
   $('nowBtn').classList.toggle('on', NOW);
   if (!date || needFull(date)) return;
   if (MODE === 'free') {
+    if (closedOn(date)) { $('out').innerHTML = closedCard(date); return; }
     const from = $('from').value, to = $('to').value, win = from && to;
     const rooms = dayRooms(date, Number($('min').value), win ? from : '', win ? to : '');
     if (NOW) return renderNow(rooms);
@@ -342,6 +348,17 @@ function load() {
     renderRoom(dayRooms(date, 0, '', '', [sel])[0]);
   }
 }
+
+// Notice for a closure day, with a jump to the next working day that is open.
+function closedCard(date) {
+  const d = new Date(date + 'T12:00:00');
+  do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6 || closedOn(ymd(d)));
+  const label = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return `<div class="card closed"><b>Building closed: ${esc(closedOn(date))}</b><br>
+    No rooms can be booked on this day. <button class="linkbtn" onclick="goDate('${ymd(d)}')">Next open day: ${label}</button></div>`;
+}
+const closedNote = date => `<div class="card closed"><b>Building closed: ${esc(closedOn(date))}</b></div>`;
+function goDate(date) { $('date').value = date; load(); }
 
 function bar(events, from, to) {
   const o = toMin(META.open), c = toMin(META.close), span = c - o;
@@ -431,11 +448,12 @@ function renderFind(from) {
   const until = last < META.until ? last : META.until;
   const wd = $('wd').value;
   const long = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  let checked = 0, found = 0, month = '', html = '';
+  let checked = 0, found = 0, closed = 0, month = '', html = '';
   const first = from > today ? from : today;
   for (const d = new Date(first + 'T12:00:00'); ymd(d) <= until; d.setDate(d.getDate() + 1)) {
     const date = ymd(d), dow = d.getDay();
     if (wd ? dow !== Number(wd) : dow === 0 || dow === 6) continue;
+    if (closedOn(date)) { closed++; continue; }
     if (date === today && toMin(w.start) < nowMin()) continue;
     checked++;
     const day = BYDAY[date] || [], events = day.filter(e => e.room === room);
@@ -453,7 +471,7 @@ function renderFind(from) {
   if (month) html += '</div>';
   const more = FULL ? '' : ' · <button class="linkbtn" onclick="searchFull()">search the full schedule</button>';
   const range = until >= first ? `, ${long(new Date(first + 'T12:00:00'))} to ${long(new Date(until + 'T12:00:00'))}` : '';
-  $('out').innerHTML = `<div class="msg" style="padding:4px 0 10px">${esc(room)} is free ${w.start}–${w.end} on ${found} of ${checked} days${range}${more}</div>` +
+  $('out').innerHTML = `<div class="msg" style="padding:4px 0 10px">${esc(room)} is free ${w.start}–${w.end} on ${found} of ${checked} days${range}${closed ? ` (${closed} closure day${closed === 1 ? '' : 's'} skipped)` : ''}${more}</div>` +
     (html || `<div class="msg">${checked ? 'No free dates in this period.' : 'No schedule data for this period.'}</div>`);
 }
 
@@ -500,6 +518,7 @@ function renderAct() {
   $('out').innerHTML =
     sec('Happening now', now, e => `<div class="when now">until ${e.end}</div>`) +
     sec('Starting within the hour', soon, e => `<div class="when soon">in ${toMin(e.start) - n} min</div>`) +
+    (closedOn(today) ? closedNote(today) : '') +
     (evs.length ? '' : '<div class="msg">Nothing going on now or in the next hour.</div>') +
     `<div class="msg">As of ${toHHMM(n)} today</div>`;
 }
@@ -554,8 +573,8 @@ function renderRoom(r) {
     return `<div class="ev"><div class="time">${e.start}–${e.end}</div>
       <div><span class="title">${esc(e.title)}</span>${kind}<div class="meta">${meta}</div></div></div>`;
   }).join('');
-  const free = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="pickSlot('${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('') : '<span class="none">Fully booked</span>';
-  $('out').innerHTML = `<div class="card">
+  const free = r.free.length ? r.free.map(s => `<span class="slot pick" title="Request this slot" onclick="pickSlot('${s.start}','${s.end}')">${s.start}–${s.end}</span>`).join('') : `<span class="none">${closedOn($('date').value) ? 'Closed' : 'Fully booked'}</span>`;
+  $('out').innerHTML = `${closedOn($('date').value) ? closedCard($('date').value) : ''}<div class="card">
       <div class="row"><span class="room">${esc(r.room)}</span><span class="meta">${esc($('date').value)}</span></div>
       ${bar(r.events)}
       <div class="slots">${free}</div></div>
@@ -596,7 +615,7 @@ function bookSlot(room, start, end) {
 
 function bookingForm(r) {
   const date = $('date').value;
-  if (date < todayStr()) return '';
+  if (date < todayStr() || closedOn(date)) return '';
   const pref = Number($('min').value);
   const dur = DURS.indexOf(pref) >= 0 ? pref : 60;
   return `<div class="card book" id="bookCard"><h4>Request this room</h4>
