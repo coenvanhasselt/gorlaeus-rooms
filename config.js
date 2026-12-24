@@ -3,7 +3,7 @@ window.ROOMS_API = 'https://script.google.com/macros/s/AKfycbymbNgwQeFvfPV1w-1K6
 
 // Days the building is closed: public holidays and compulsory closure days (LACDR / Science).
 // Source: medewerkers.universiteitleiden.nl > Feestdagen en verplichte sluitingsdagen (checked 24 Dec 2026).
-// Add the next year here when it is published, and bump the version (see service-worker.js).
+// Add compulsory closure days for 2028 and later here when they are published, and bump the version (see service-worker.js).
 window.ROOMS_CLOSED = {
   // 2026
   "2026-01-01": "New Year's Day",
@@ -45,4 +45,43 @@ window.ROOMS_CLOSED = {
   "2027-12-29": "Compulsory closure day",
   "2027-12-30": "Compulsory closure day",
   "2027-12-31": "Compulsory closure day",
+  // 2028: public holidays only, calculated; compulsory closure days not included yet
+  "2028-01-01": "New Year's Day",
+  "2028-04-14": "Good Friday",
+  "2028-04-16": "Easter Sunday",
+  "2028-04-17": "Easter Monday",
+  "2028-04-27": "King's Day",
+  "2028-05-05": "Liberation Day",
+  "2028-05-25": "Ascension Day",
+  "2028-06-04": "Whit Sunday",
+  "2028-06-05": "Whit Monday",
+  "2028-10-03": "Relief of Leiden",
+  "2028-12-25": "Christmas Day",
+  "2028-12-26": "Boxing Day",
+  // 2029: public holidays only, calculated; compulsory closure days not included yet
+  "2029-01-01": "New Year's Day",
+  "2029-03-30": "Good Friday",
+  "2029-04-01": "Easter Sunday",
+  "2029-04-02": "Easter Monday",
+  "2029-04-27": "King's Day",
+  "2029-05-05": "Liberation Day",
+  "2029-05-10": "Ascension Day",
+  "2029-05-20": "Whit Sunday",
+  "2029-05-21": "Whit Monday",
+  "2029-10-03": "Relief of Leiden",
+  "2029-12-25": "Christmas Day",
+  "2029-12-26": "Boxing Day",
+  // 2030: public holidays only, calculated; compulsory closure days not included yet
+  "2030-01-01": "New Year's Day",
+  "2030-04-19": "Good Friday",
+  "2030-04-21": "Easter Sunday",
+  "2030-04-22": "Easter Monday",
+  "2030-04-27": "King's Day",
+  "2030-05-05": "Liberation Day",
+  "2030-05-30": "Ascension Day",
+  "2030-06-09": "Whit Sunday",
+  "2030-06-10": "Whit Monday",
+  "2030-10-03": "Relief of Leiden",
+  "2030-12-25": "Christmas Day",
+  "2030-12-26": "Boxing Day",
 };
